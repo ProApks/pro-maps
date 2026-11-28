@@ -704,7 +704,12 @@ function wazeTheme(night, pal) {
       if (/water|river|stream|canal/.test(id)) { set(l.id, 'line-color', P.water); continue; }
       if (/rail|transit/.test(id)) { set(l.id, 'line-color', P.rail); continue; }
       if (/park/.test(id)) { set(l.id, 'line-color', P.park); continue; }
-      if (/path|pedestrian|footway|cycle|ferry|boundary|admin|aeroway|steps/.test(id)) continue;
+      if (/path|pedestrian|footway|cycle|steps/.test(id)) {
+        // Aceras y caminos peatonales (las líneas de puntos blancos): fuera, como en los mapas de navegación
+        try { map.setLayoutProperty(l.id, 'visibility', 'none'); } catch (e) { }
+        continue;
+      }
+      if (/ferry|boundary|admin|aeroway/.test(id)) continue;
       const cas = /casing|outline/.test(id);
       const c = /motorway/.test(id) ? 'mw' : /trunk|primary/.test(id) ? 'pri' : /secondary|tertiary|major/.test(id) ? 'sec'
         : /minor|service|link|street|road|highway/.test(id) ? 'min' : null;

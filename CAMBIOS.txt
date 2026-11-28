@@ -1,2 +1,1 @@
-Ahora hay dos estilos de mapa: «Estilo 1» y «Estilo 2» (nuevo), los dos con edificios 3D, árboles, farolas, efectos del tiempo y todos tus ajustes.
-Se eligen en el botón de capas → Opciones del mapa.
+Quitadas las líneas de puntos blancos (aceras y caminos peatonales) del mapa, en el Estilo 1 y en el Estilo 2.
