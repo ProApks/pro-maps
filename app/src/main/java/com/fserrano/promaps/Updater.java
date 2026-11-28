@@ -19,7 +19,7 @@ import okhttp3.Response;
 final class Updater {
 
     static final String ACTION_STATUS = "com.fserrano.promaps.INSTALL_STATUS";
-    private static final String BASE = "https://github.com/franciscoserranoadt/pro-maps/releases/download/ultima/";
+    private static final String BASE = "https://github.com/ProApks/pro-maps/releases/download/ultima/";
 
     static final class Info {
         final int code;

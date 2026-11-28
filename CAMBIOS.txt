@@ -1,1 +1,2 @@
-Quitadas las líneas de puntos blancos (aceras y caminos peatonales) del mapa, en el Estilo 1 y en el Estilo 2.
+Las actualizaciones se descargan ahora desde la nueva casa de las apps Pro en GitHub (ProApks). No cambia nada al usar la app: tus datos y ajustes siguen igual.
+Código Pro: si el servidor de sincronización avisa de «demasiados envíos», la app espera una hora antes de volver a intentarlo, en vez de insistir.
