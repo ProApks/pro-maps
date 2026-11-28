@@ -92,6 +92,7 @@ const DEF = { voice: true, radars: true, semaforos: true, incid: true, reports: 
   fatigue: true, hazards: true, curves: true, offlineRoute: true, routeType: 'fastest',
   zoomLvl: 'cerca', autoZoom: true, overhead: true, persp: true, carSize: 'grande', syncSettings: true, sound: 'all', shadows: true, northUp: false, musicBtn: true };
 const cfg = Object.assign({}, DEF, store.get('cfg', {}));
+if (cfg.look !== 'waze' && cfg.look !== 'gmaps') cfg.look = 'waze'; // solo hay Estilo 1 (waze) y Estilo 2 (gmaps)
 const saveCfg = () => store.set('cfg', cfg);
 
 /* ====================== Red (pasa por Android para evitar bloqueos) ====================== */
@@ -454,6 +455,9 @@ const STYLE = {
   // Mapbox (con la clave del usuario): estilos de navegación de día y de noche
   mbd: 'mapbox://styles/mapbox/navigation-day-v1',
   mbn: 'mapbox://styles/mapbox/navigation-night-v1',
+  // Estilo 2 (tipo Google Maps), también sobre OpenFreeMap
+  gmd: 'https://tiles.openfreemap.org/styles/liberty',
+  gmn: 'https://tiles.openfreemap.org/styles/liberty',
   wzd: 'https://tiles.openfreemap.org/styles/liberty',
   wzn: 'https://tiles.openfreemap.org/styles/liberty'
 };
@@ -491,6 +495,8 @@ function wantedStyle() {
   let k = cfg.style;
   if (window.__mb && (k === 'auto' || k === 'light' || k === 'dark'))
     return (k === 'dark' || (k === 'auto' && isNight())) ? 'mbn' : 'mbd';
+  if (cfg.look === 'gmaps' && (k === 'auto' || k === 'light' || k === 'dark'))
+    return (k === 'dark' || (k === 'auto' && isNight())) ? 'gmn' : 'gmd';
   if (cfg.look === 'waze' && (k === 'auto' || k === 'light' || k === 'dark'))
     return (k === 'dark' || (k === 'auto' && isNight())) ? 'wzn' : 'wzd';
   if (k === 'auto') k = isNight() ? 'dark' : 'light';
@@ -670,8 +676,17 @@ const WZ = {
     mw: ['#c89a3c', '#6e5019'], pri: ['#6a7a96', '#2b3548'], sec: ['#56637d', '#263043'], min: ['#424e66', '#222b3b'],
     txt: '#d7dfeb', halo: '#131a26', place: '#eef2f8' }
 };
-function wazeTheme(night) {
-  const P = night ? WZ.n : WZ.d;
+/** Estilo 2: colores tipo Google Maps (de día gris claro y limpio; de noche azul grisáceo) */
+const GM = {
+  d: { bg: '#f8f9fa', res: '#f1f3f4', park: '#c9e9cf', wood: '#bfe3c6', water: '#a8d8f8', bld: '#e8eaed', rail: '#bdc1c6',
+    mw: ['#fde293', '#f2b63c'], pri: ['#ffffff', '#d3d6da'], sec: ['#ffffff', '#dadce0'], min: ['#ffffff', '#e1e3e6'],
+    txt: '#5f6368', halo: '#ffffff', place: '#3c4043' },
+  n: { bg: '#242f3e', res: '#263345', park: '#263c3f', wood: '#2a4233', water: '#17263c', bld: '#2f3b4e', rail: '#3d4655',
+    mw: ['#746855', '#1f2835'], pri: ['#4b5566', '#212a37'], sec: ['#38414e', '#212a37'], min: ['#38414e', '#212a37'],
+    txt: '#9ca5b3', halo: '#17263c', place: '#d59563' }
+};
+function wazeTheme(night, pal) {
+  const P = (pal || WZ)[night ? 'n' : 'd'];
   const set = (id, prop, v) => { try { map.setPaintProperty(id, prop, v); } catch (e) { } };
   for (const l of map.getStyle().layers || []) {
     const id = l.id.toLowerCase();
@@ -703,6 +718,7 @@ function wazeTheme(night) {
 }
 function onStyleLoad() {
   if (curStyle === 'wzd' || curStyle === 'wzn') wazeTheme(curStyle === 'wzn');
+  if (curStyle === 'gmd' || curStyle === 'gmn') wazeTheme(curStyle === 'gmn', GM);
   if (curStyle === 'mbd' || curStyle === 'mbn') mapboxSpanish();
   brightenDark();
   lightLabels();
@@ -1602,11 +1618,9 @@ function mapOptions() {
     [['std', 'Estándar', 'linear-gradient(160deg,#e9e5dc 0 55%,#cfe3c4 55%)'], ['soft', 'Suave', 'linear-gradient(160deg,#f2f2f2 0 60%,#d9dde3 60%)'],
       ['sat', 'Satélite', 'linear-gradient(160deg,#4a6b3a 0 45%,#7a6a4a 45% 60%,#3c5a2e 60%)']]
       .map(([v, n, bg]) => '<button class="mCard' + (base === v ? ' on' : '') + '" data-base="' + v + '"><div class="pv" style="background:' + bg + '"></div><span>' + n + '</span></button>').join('') + '</div>' +
-    (base === 'std' ? seg('look', [['mapbox', 'Mapbox'], ['waze', 'Waze'], ['pro', 'Pro Maps']], cfg.look === 'pro' ? 'pro' : cfg.look === 'mapbox' ? 'mapbox' : 'waze') +
-      (cfg.look === 'mapbox' ? '<div class="set setcol" style="margin:-6px 0 12px"><label>🔑 Clave de Mapbox<small>La de tu cuenta de Mapbox (empieza por pk.)</small></label>' +
-        '<input type="text" id="mbKey" placeholder="pk.…" value="' + esc(cfg.mapbox) + '" autocapitalize="off" autocorrect="off" spellcheck="false"></div>' : '') +
+    (base === 'std' ? seg('look', [['waze', 'Estilo 1'], ['gmaps', 'Estilo 2']], cfg.look === 'gmaps' ? 'gmaps' : 'waze') +
       seg('mode', [['auto', 'Auto'], ['day', 'Día'], ['night', 'Noche']], mode) : '') +
-    (cfg.look === 'pro' || base !== 'std' ? '<div class="rangeRow"><span data-ic="sun"></span><input type="range" min="0" max="2" step="1" id="darkRange" value="' + ({ normal: 0, mas: 1, mucho: 2 }[cfg.darkLvl] || 0) + '"><span data-ic="moon"></span><small class="muted" id="darkLbl"></small></div>' : '') +
+    (base !== 'std' ? '<div class="rangeRow"><span data-ic="sun"></span><input type="range" min="0" max="2" step="1" id="darkRange" value="' + ({ normal: 0, mas: 1, mucho: 2 }[cfg.darkLvl] || 0) + '"><span data-ic="moon"></span><small class="muted" id="darkLbl"></small></div>' : '') +
     '<div class="sec">En el mapa</div><div class="tiles">' +
     tile('traffic', 'traffic', 'Tráfico') + tile('b3d', 'building', 'Edificios 3D') + tile('radars', 'camera', 'Radares') +
     tile('semaforos', 'traffic', 'Semáforos') + tile('incid', 'alert', 'DGT') + (cfg.tomtom ? tile('ttinc', 'jam', 'Atascos') : '') +
@@ -2117,6 +2131,13 @@ function addPoiLabels(src) {
 function b3dPaint() {
   const dark = curStyle === 'dark' || !!SAT[cfg.style];
   const h = ['coalesce', ['get', 'render_height'], ['get', 'height'], 6];
+  if (/^gm/.test(curStyle)) {
+    const n = curStyle === 'gmn';
+    return { 'fill-extrusion-color': ['interpolate', ['linear'], h, 0, n ? '#2f3b4e' : '#eceef1', 40, n ? '#3b4a60' : '#dadce0'],
+      'fill-extrusion-height': ['interpolate', ['linear'], ['zoom'], 15, 0, 15.6, h],
+      'fill-extrusion-base': ['interpolate', ['linear'], ['zoom'], 15, 0, 15.6, ['coalesce', ['get', 'render_min_height'], ['get', 'min_height'], 0]],
+      'fill-extrusion-opacity': 0.92, 'fill-extrusion-vertical-gradient': true };
+  }
   if (/^(wz|mb)/.test(curStyle)) {
     const n = curStyle === 'wzn' || curStyle === 'mbn';
     return { 'fill-extrusion-color': ['interpolate', ['linear'], h, 0, n ? '#2c3950' : '#e6e1d9', 40, n ? '#3a4966' : '#d6d0c6'],
