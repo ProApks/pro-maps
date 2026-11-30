@@ -930,15 +930,24 @@ async function showSearch(q) {
   if (!sheetOpen() || !$('#sheetBody .sTitle')) openSheet(html + '<div class="muted">Buscando…</div>');
   const c = me || map.getCenter().toArray();
   try {
-    const url = 'https://photon.komoot.io/api/?limit=10&q=' + encodeURIComponent(q) + '&lat=' + c[1].toFixed(4) + '&lon=' + c[0].toFixed(4);
+    // Photon (OpenStreetMap) da más peso a lo que está cerca de ti
+    const url = 'https://photon.komoot.io/api/?limit=10&q=' + encodeURIComponent(q) + '&lat=' + c[1].toFixed(4) + '&lon=' + c[0].toFixed(4) + '&location_bias_scale=0.1&zoom=12';
     const hasNum = /\d/.test(q);
-    const [pj, cj] = await Promise.all([getJSON(url).catch(() => ({ features: [] })), searchCarto(q).catch(() => [])]);
+    const [pj, cj, tj] = await Promise.all([getJSON(url).catch(() => ({ features: [] })), searchCarto(q).catch(() => []), searchTomTom(q, c).catch(() => [])]);
     const j = pj;
     if (seq !== searchSeq) return;
     const seen = {};
     const ccList = cj.slice();
     // Con número: primero las direcciones exactas (portales) de CartoCiudad
     if (hasNum) for (const d of ccList.filter(x => x.exact)) { list.push(d); seen[d.name + d.sub] = 1; }
+    // Negocios y sitios de TomTom (los que más resultados tienen), sin repetir
+    const near = (a, b) => a.lat != null && Math.abs(a.lat - b.lat) < 3e-4 && Math.abs(a.lon - b.lon) < 3e-4;
+    for (const d of tj) {
+      const key = d.name + d.sub; if (seen[key]) continue;
+      if (!d.poi && hasNum && ccList.some(x => x.exact)) continue; // la dirección exacta ya la da CartoCiudad
+      if (list.some(x => near(x, d) && x.name.toLowerCase() === d.name.toLowerCase())) continue;
+      seen[key] = 1; list.push(d);
+    }
     for (const f of j.features || []) {
       const p = f.properties || {}, [lon, lat] = f.geometry.coordinates;
       const name = p.name || ((p.street || '') + (p.housenumber ? ' ' + p.housenumber : '')) || p.city || 'Sin nombre';
@@ -949,12 +958,13 @@ async function showSearch(q) {
       // una calle sin número cuando has escrito un número: mejor la de CartoCiudad
       if (hasNum && !p.housenumber && p.osm_key === 'highway' && ccList.some(x => x.exact)) continue;
       if (list.some(x => x.lat != null && Math.abs(x.lat - lat) < 3e-4 && Math.abs(x.lon - lon) < 3e-4 && x.name.split(',')[0].toLowerCase() === name.toLowerCase())) continue;
+      if (list.length >= 18) break;
       list.push(d);
     }
     for (const d of ccList) {
       if (hasNum && d.exact) continue;
       const key = d.name + d.sub; if (seen[key]) continue; seen[key] = 1;
-      if (list.length >= 14) break;
+      if (list.length >= 20) break;
       list.push(d);
     }
     list.forEach((d, i) => { html += rowHtml(i, d.icon || '📍', d.name, d.sub, me && d.lat != null ? fmtDist(dist(me, [d.lon, d.lat])) : ''); });
@@ -3418,6 +3428,22 @@ function titleEs(t) {
   return String(t || '').toLowerCase().replace(/\S+/g, (w, i) => (i > 0 && SMALL[w]) ? w : w.charAt(0).toUpperCase() + w.slice(1));
 }
 const CC_ICON = { portal: '🏠', callejero: '🛣️', carretera: '🛣️', Municipio: '🏙️', municipio: '🏙️', poblacion: '🏘️', toponimo: '📍', codpost: '✉️', provincia: '🗺️', ngbe: '📍' };
+/** Buscador de TomTom (con la clave del usuario): tiene muchos más negocios que OpenStreetMap */
+async function searchTomTom(q, c) {
+  if (!cfg.tomtom || q.length < 3) return [];
+  const url = 'https://api.tomtom.com/search/2/search/' + encodeURIComponent(q) + '.json?key=' + encodeURIComponent(cfg.tomtom) +
+    '&language=es-ES&limit=10&typeahead=true&countrySet=ES,PT,AD,FR&lat=' + c[1].toFixed(5) + '&lon=' + c[0].toFixed(5);
+  const j = await getJSON(url);
+  return (j.results || []).filter(r => r.position).map(r => {
+    const a = r.address || {}, poi = r.poi;
+    const town = a.municipality || a.municipalitySubdivision || a.countrySecondarySubdivision || '';
+    const street = a.streetName ? a.streetName + (a.streetNumber ? ' ' + a.streetNumber : '') : '';
+    const name = poi ? poi.name : (r.type === 'Geography' ? (town || a.freeformAddress) : (street || a.freeformAddress || town));
+    const sub = poi ? [street, town].filter(Boolean).join(', ') : [a.postalCode, r.type === 'Geography' ? a.countrySubdivision : town].filter(Boolean).join(', ');
+    return { name, sub, lat: r.position.lat, lon: r.position.lon, src: 'tt', poi: !!poi,
+      icon: poi ? '🏪' : r.type === 'Point Address' ? '🏠' : r.type === 'Street' ? '🛣️' : r.type === 'Geography' ? '🏙️' : '📍' };
+  });
+}
 async function searchCarto(q) {
   const j = await getJSON(CC + 'candidates?limit=8&q=' + encodeURIComponent(q));
   const num = (q.match(/(?:^|\D)(\d{1,4})(?!\d)/) || [])[1];

@@ -1,2 +1,1 @@
-Los atascos se ven en la línea de la ruta: en rojo los atascos, en naranja las retenciones, en amarillo el tráfico lento y en granate las carreteras cortadas (necesita la clave de TomTom).
-En ruta se actualizan solos cada pocos minutos.
+El buscador encuentra muchos más negocios (tiendas, bares, restaurantes, talleres…): ahora también busca en TomTom (con tu clave) y da prioridad a lo que tienes cerca.
