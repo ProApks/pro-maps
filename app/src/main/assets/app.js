@@ -262,6 +262,7 @@ async function doMatch(r) {
   };
   r.steps.forEach(s => s.i = remap(s.i));
   (r.lanes || []).forEach(l => { l.i0 = remap(l.i0); l.i1 = remap(l.i1); });
+  (r.jams || []).forEach(l => { l.i0 = remap(l.i0); l.i1 = Math.max(remap(l.i1), l.i0 + 1); });
   r.coords = nc;
   r.matchInfo = ok === parts.length ? 'ok' : 'ajustada en parte (' + ok + ' de ' + parts.length + ' tramos): ' + firstErr;
   return true;
@@ -731,6 +732,7 @@ function onStyleLoad() {
   const empty = { type: 'FeatureCollection', features: [] };
   map.addSource('route', { type: 'geojson', data: empty });
   map.addSource('routeAlt', { type: 'geojson', data: empty });
+  map.addSource('routeJam', { type: 'geojson', data: empty });
   map.addSource('pois', { type: 'geojson', data: empty });
   map.addSource('segs', { type: 'geojson', data: empty });
   if (cfg.tomtom) {
@@ -748,6 +750,8 @@ function onStyleLoad() {
     paint: { 'line-color': '#0b3d91', 'line-width': ['interpolate', ['linear'], ['zoom'], 8, 7, 16, 16] } });
   map.addLayer({ id: 'routeLine', type: 'line', source: 'route', layout: { 'line-cap': 'round', 'line-join': 'round' },
     paint: { 'line-color': '#2f8cff', 'line-width': ['interpolate', ['linear'], ['zoom'], 8, 4, 16, 11] } });
+  map.addLayer({ id: 'routeJam', type: 'line', source: 'routeJam', layout: { 'line-cap': 'round', 'line-join': 'round' },
+    paint: { 'line-color': ['get', 'color'], 'line-width': ['interpolate', ['linear'], ['zoom'], 8, 4, 16, 11] } });
   map.addLayer({ id: 'segs', type: 'line', source: 'segs', minzoom: 9, layout: { 'line-cap': 'round', 'line-join': 'round' },
     paint: { 'line-color': ['get', 'color'], 'line-width': ['get', 'w'], 'line-opacity': 0.85 } });
   map.addLayer({ id: 'poisDot', type: 'circle', source: 'pois', maxzoom: 9.5,
@@ -1047,7 +1051,10 @@ async function routeTomTom2(from, pts, withLanes) {
     const lanes = (r.sections || []).filter(sc => /LANE/i.test(sc.sectionType || '') && sc.lanes && sc.lanes.length).map(sc => ({
       i0: sc.startPointIndex, i1: sc.endPointIndex,
       lanes: sc.lanes.map(l => ({ d: (l.directions || []).map(ttDir), f: l.follow ? ttDir(l.follow) : null })) }));
-    return { coords, steps, lanes, time: r.summary.travelTimeInSeconds, len: r.summary.lengthInMeters, delay: r.summary.trafficDelayInSeconds || 0, src: 'TomTom' };
+    // Tramos con tráfico (atasco, retención, obras, corte) para pintar la ruta en rojo/naranja
+    const jams = (r.sections || []).filter(sc => /TRAFFIC/i.test(sc.sectionType || '') && sc.endPointIndex > sc.startPointIndex).map(sc => ({
+      i0: sc.startPointIndex, i1: sc.endPointIndex, mag: sc.magnitudeOfDelay || 0, cat: sc.simpleCategory || '' }));
+    return { coords, steps, lanes, jams, time: r.summary.travelTimeInSeconds, len: r.summary.lengthInMeters, delay: r.summary.trafficDelayInSeconds || 0, src: 'TomTom' };
   });
   if (out.length && out[0].len <= 140000) { await matchToRoads(out[0]); out[0].prepAfterMatch = true; } // se prepara después, como las demás
   return out;
@@ -1108,8 +1115,39 @@ function indexRoutePois(r) {
   r.nInc = out.length - r.nCam;
 }
 let altsShown = false;
+/** Color de un tramo con tráfico: ámbar lento, naranja retención, rojo atasco, granate cortado */
+function jamColor(j) {
+  if (/CLOSURE/i.test(j.cat)) return '#7f0000';
+  if (j.mag >= 3 || (/JAM/i.test(j.cat) && j.mag === 0) || j.mag === 4) return '#e53935';
+  if (j.mag === 2) return '#fb8c00';
+  return '#ffb300';
+}
+function drawJams(r) {
+  const src = map && map.getSource('routeJam'); if (!src) return;
+  const feats = [];
+  if (r && r.jams && cfg.tomtom) for (const j of r.jams) {
+    const c = r.coords.slice(Math.max(0, j.i0), Math.min(r.coords.length, j.i1 + 1));
+    if (c.length > 1) feats.push({ type: 'Feature', properties: { color: jamColor(j) }, geometry: { type: 'LineString', coordinates: c } });
+  }
+  src.setData({ type: 'FeatureCollection', features: feats });
+}
+/** En ruta: con la ruta recién pedida (misma carretera), se actualizan los atascos de la ruta que llevas */
+function refreshActiveJams(fresh) {
+  if (!navigating || !active || !fresh || !fresh.jams) return;
+  const from = Math.max(0, nav.idx - 2), n = active.coords.length;
+  const find = (pt, start) => { let bi = -1, bd = 45; for (let i = start; i < n; i++) { const d = dist(active.coords[i], pt); if (d < bd) { bd = d; bi = i; } } return bi; };
+  const jams = [];
+  for (const j of fresh.jams) {
+    const a = find(fresh.coords[j.i0], from); if (a < 0) continue;
+    const b = find(fresh.coords[Math.min(j.i1, fresh.coords.length - 1)], a); if (b <= a) continue;
+    jams.push({ i0: a, i1: b, mag: j.mag, cat: j.cat });
+  }
+  active.jams = (active.jams || []).filter(j => j.i1 < from).concat(jams);
+  drawRoutes();
+}
 function drawRoutes() {
   if (!map || !map.getSource('route')) return;
+  drawJams(navigating && active ? active : preview && routes.length ? routes[selIdx] : null);
   const line = r => ({ type: 'Feature', geometry: { type: 'LineString', coordinates: r.coords } });
   const diff = (t, base) => { const m = Math.round((t - base) / 60); return m > 0 ? '+' + m + ' min' : m < 0 ? m + ' min' : 'igual'; };
   if (navigating && active) {
@@ -3311,7 +3349,10 @@ async function refreshAlts() {
   try {
     const rs = await calcRoutes(me);
     if (!navigating) return;
-    navAlts = rs.map(r => markDivergence(prepRoute(r), nav.along)).filter(Boolean).slice(0, 2);
+    rs.forEach(r => prepRoute(r));
+    const same = rs.find(r => r.jams && !markDivergence(r, nav.along));
+    navAlts = rs.map(r => markDivergence(r, nav.along)).filter(Boolean).slice(0, 2);
+    if (same) refreshActiveJams(same);
     drawRoutes();
     maybeOfferAlt();
   } catch (e) { console.log('alternativas ' + e.message); }

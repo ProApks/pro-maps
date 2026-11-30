@@ -1,2 +1,2 @@
-Las actualizaciones se descargan ahora desde la nueva casa de las apps Pro en GitHub (ProApks). No cambia nada al usar la app: tus datos y ajustes siguen igual.
-Código Pro: si el servidor de sincronización avisa de «demasiados envíos», la app espera una hora antes de volver a intentarlo, en vez de insistir.
+Los atascos se ven en la línea de la ruta: en rojo los atascos, en naranja las retenciones, en amarillo el tráfico lento y en granate las carreteras cortadas (necesita la clave de TomTom).
+En ruta se actualizan solos cada pocos minutos.
