@@ -1,1 +1,1 @@
-El buscador encuentra muchos más negocios (tiendas, bares, restaurantes, talleres…): ahora también busca en TomTom (con tu clave) y da prioridad a lo que tienes cerca.
+Mapas más parecidos a Waze y Google Maps: el Estilo 1 de noche es como Waze (suelo gris azulado, calles oscuras, parques verde turquesa y nombres de calles en blanco y negrita) y el Estilo 2 de día es como Google Maps (calles blancas con borde azulado, edificios con contorno y nombres de sitios en colores: restaurantes en naranja, tiendas en azul, parques en verde).

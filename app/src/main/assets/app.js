@@ -672,16 +672,22 @@ function lightLabels() {
 const WZ = {
   d: { bg: '#f2efe9', res: '#efebe5', park: '#cfe8bd', wood: '#bfe0ac', water: '#9fd0f3', bld: '#e2ddd5', rail: '#c9c3ba',
     mw: ['#f9c74f', '#d79a22'], pri: ['#fde9a6', '#d8b45c'], sec: ['#ffffff', '#c7c1b7'], min: ['#ffffff', '#d4cec5'],
-    txt: '#3a404c', halo: '#ffffff', place: '#2c323d' },
-  n: { bg: '#1c2533', res: '#1e2837', park: '#1f3a33', wood: '#213d30', water: '#0e2136', bld: '#2a364b', rail: '#3a4558',
-    mw: ['#c89a3c', '#6e5019'], pri: ['#6a7a96', '#2b3548'], sec: ['#56637d', '#263043'], min: ['#424e66', '#222b3b'],
-    txt: '#d7dfeb', halo: '#131a26', place: '#eef2f8' }
+    txt: '#3a404c', halo: '#ffffff', place: '#2c323d', bold: true },
+  // Noche como Waze: suelo gris azulado, calles oscuras, parques verde turquesa, nombres blancos en negrita
+  n: { bg: '#4b586d', res: '#4b586d', park: '#3bbf9c', wood: '#35ad8e', water: '#2f5f8f', bld: '#53617a', bldLine: '#8592a8', rail: '#6c788c',
+    mw: ['#1a212c', '#1a212c'], pri: ['#1c2430', '#1c2430'], sec: ['#202834', '#202834'], min: ['#232c39', '#232c39'],
+    txt: '#ffffff', halo: '#26303e', place: '#d6dde8', poi: '#c3cedd', bold: true }
 };
-/** Estilo 2: colores tipo Google Maps (de día gris claro y limpio; de noche azul grisáceo) */
+/** Estilo 2: colores tipo Google Maps (de día gris muy claro, calles blancas con borde azulado; de noche azul grisáceo) */
+const GM_POI = ['match', ['coalesce', ['get', 'class'], ''],
+  ['restaurant', 'fast_food', 'cafe', 'bar', 'beer', 'pub', 'ice_cream', 'bakery'], '#e8710a',
+  ['shop', 'grocery', 'supermarket', 'clothing_store', 'convenience', 'car', 'hardware', 'furniture', 'jewelry', 'mall'], '#1a73e8',
+  ['park', 'playground', 'garden', 'pitch', 'sports', 'stadium', 'swimming', 'golf', 'campsite'], '#188038',
+  ['hospital', 'doctors', 'dentist', 'pharmacy', 'clinic'], '#d93025', '#5f6368'];
 const GM = {
-  d: { bg: '#f8f9fa', res: '#f1f3f4', park: '#c9e9cf', wood: '#bfe3c6', water: '#a8d8f8', bld: '#e8eaed', rail: '#bdc1c6',
-    mw: ['#fde293', '#f2b63c'], pri: ['#ffffff', '#d3d6da'], sec: ['#ffffff', '#dadce0'], min: ['#ffffff', '#e1e3e6'],
-    txt: '#5f6368', halo: '#ffffff', place: '#3c4043' },
+  d: { bg: '#f3f5f8', res: '#f3f5f8', park: '#c3ecd0', wood: '#b8e6c5', water: '#9cd0f6', bld: '#e6e9ee', bldLine: '#d0d6de', rail: '#bdc4ce',
+    mw: ['#fde293', '#e9b949'], pri: ['#ffffff', '#b9c4d3'], sec: ['#ffffff', '#c4cedb'], min: ['#ffffff', '#d2dae5'],
+    txt: '#5b6370', halo: '#ffffff', place: '#3c4043', poi: GM_POI },
   n: { bg: '#242f3e', res: '#263345', park: '#263c3f', wood: '#2a4233', water: '#17263c', bld: '#2f3b4e', rail: '#3d4655',
     mw: ['#746855', '#1f2835'], pri: ['#4b5566', '#212a37'], sec: ['#38414e', '#212a37'], min: ['#38414e', '#212a37'],
     txt: '#9ca5b3', halo: '#17263c', place: '#d59563' }
@@ -697,7 +703,7 @@ function wazeTheme(night, pal) {
       else if (/wood|forest/.test(id)) set(l.id, 'fill-color', P.wood);
       else if (/ice|sand/.test(id)) set(l.id, 'fill-color', P.bg);
       else if (/park|grass|meadow|garden|cemetery|pitch|golf|wetland/.test(id)) set(l.id, 'fill-color', P.park);
-      else if (/building/.test(id)) { set(l.id, 'fill-color', P.bld); set(l.id, 'fill-outline-color', P.bld); }
+      else if (/building/.test(id)) { set(l.id, 'fill-color', P.bld); set(l.id, 'fill-outline-color', P.bldLine || P.bld); }
       else if (/pier|road_area|aeroway|airport/.test(id)) set(l.id, 'fill-color', P.bg);
       else set(l.id, 'fill-color', P.res);
       if (/park|grass|wood/.test(id)) set(l.id, 'fill-opacity', 1);
@@ -717,7 +723,10 @@ function wazeTheme(night, pal) {
       if (c) set(l.id, 'line-color', P[c][cas ? 1 : 0]);
     } else if (l.type === 'symbol' && l.layout && l.layout['text-field']) {
       if (/shield/.test(id)) continue;
-      set(l.id, 'text-color', /place|city|town|village|country|state/.test(id) ? P.place : P.txt);
+      const isPoi = l['source-layer'] === 'poi';
+      set(l.id, 'text-color', /place|city|town|village|country|state/.test(id) ? P.place : isPoi && P.poi ? P.poi : P.txt);
+      // Nombres de calles en negrita, como en Waze
+      if (P.bold && /highway-name|road|street/.test(id)) { try { map.setLayoutProperty(l.id, 'text-font', ['Noto Sans Bold']); } catch (e) { } }
       set(l.id, 'text-halo-color', P.halo); set(l.id, 'text-halo-width', 1.6);
     }
   }
@@ -2186,14 +2195,14 @@ function b3dPaint() {
   const h = ['coalesce', ['get', 'render_height'], ['get', 'height'], 6];
   if (/^gm/.test(curStyle)) {
     const n = curStyle === 'gmn';
-    return { 'fill-extrusion-color': ['interpolate', ['linear'], h, 0, n ? '#2f3b4e' : '#eceef1', 40, n ? '#3b4a60' : '#dadce0'],
+    return { 'fill-extrusion-color': ['interpolate', ['linear'], h, 0, n ? '#2f3b4e' : '#e9ecf0', 40, n ? '#3b4a60' : '#d8dde4'],
       'fill-extrusion-height': ['interpolate', ['linear'], ['zoom'], 15, 0, 15.6, h],
       'fill-extrusion-base': ['interpolate', ['linear'], ['zoom'], 15, 0, 15.6, ['coalesce', ['get', 'render_min_height'], ['get', 'min_height'], 0]],
       'fill-extrusion-opacity': 0.92, 'fill-extrusion-vertical-gradient': true };
   }
   if (/^(wz|mb)/.test(curStyle)) {
     const n = curStyle === 'wzn' || curStyle === 'mbn';
-    return { 'fill-extrusion-color': ['interpolate', ['linear'], h, 0, n ? '#2c3950' : '#e6e1d9', 40, n ? '#3a4966' : '#d6d0c6'],
+    return { 'fill-extrusion-color': ['interpolate', ['linear'], h, 0, n ? '#5a6881' : '#e6e1d9', 40, n ? '#68778f' : '#d6d0c6'],
       'fill-extrusion-height': ['interpolate', ['linear'], ['zoom'], 15, 0, 15.6, h],
       'fill-extrusion-base': ['interpolate', ['linear'], ['zoom'], 15, 0, 15.6, ['coalesce', ['get', 'render_min_height'], ['get', 'min_height'], 0]],
       'fill-extrusion-opacity': 0.92, 'fill-extrusion-vertical-gradient': true };
