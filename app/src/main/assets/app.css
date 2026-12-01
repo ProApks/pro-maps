@@ -104,6 +104,8 @@ body.nav .pill{bottom:calc(110px + var(--safe-b))}
 .set small{display:block;color:var(--sub);font-size:13px}
 .set input[type=checkbox]{width:26px;height:26px;accent-color:var(--blue)}
 .set input[type=text],.set select{background:var(--panel2);color:var(--txt);border:1px solid #2d4a73;border-radius:10px;padding:10px;font-size:15px;width:100%}
+.set .numIn{white-space:nowrap;color:var(--muted,#9fb0c8);font-size:14px}
+.set .numIn input{background:var(--panel2);color:var(--txt);border:1px solid #2d4a73;border-radius:10px;padding:9px 8px;font-size:16px;width:84px;text-align:right}
 .chips{display:flex;gap:8px;overflow-x:auto;padding-bottom:4px;margin-bottom:10px}
 .chip{flex:none;background:var(--panel2);padding:10px 14px;border-radius:20px;font-size:15px}
 .chip:active{background:#284069}

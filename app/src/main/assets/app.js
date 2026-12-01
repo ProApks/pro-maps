@@ -90,7 +90,8 @@ const DEF = { voice: true, radars: true, semaforos: true, incid: true, reports: 
   b3d: true, wxfx: true, wxchip: true, trees: false, lamps: false, car: 'arrow', carColor: '#33ccff', lanes: true,
   look: 'waze', label: 'c', zbe: true, zbeShow: true, zbeAvoid: false, parkNear: true, syncCode: '', darkLvl: 'mas',
   fatigue: true, hazards: true, curves: true, offlineRoute: true, routeType: 'fastest',
-  zoomLvl: 'cerca', autoZoom: true, overhead: true, persp: true, carSize: 'grande', syncSettings: true, sound: 'all', shadows: true, northUp: false, musicBtn: true };
+  zoomLvl: 'cerca', autoZoom: true, overhead: true, persp: true, carSize: 'grande', syncSettings: true, sound: 'all', shadows: true, northUp: false, musicBtn: true,
+  vehType: 'car', tkWeight: 18, tkAxleW: 10, tkAxles: 3, tkHeight: 4, tkWidth: 2.55, tkLength: 12, tkMaxSpd: 90, tkHaz: 'none' };
 const cfg = Object.assign({}, DEF, store.get('cfg', {}));
 if (cfg.look !== 'waze' && cfg.look !== 'gmaps') cfg.look = 'waze'; // solo hay Estilo 1 (waze) y Estilo 2 (gmaps)
 const saveCfg = () => store.set('cfg', cfg);
@@ -105,7 +106,7 @@ function nativeCall(fn, url) {
   return new Promise((res, rej) => {
     const id = 'r' + (++reqN); pend[id] = { res, rej };
     if (fn === 'dgt') N.dgt(id); else if (fn === 'fuel') N.fuel(id); else N.get(id, url);
-    setTimeout(() => { if (pend[id]) { delete pend[id]; rej(new Error('Tiempo agotado')); } }, 100000);
+    setTimeout(() => { if (pend[id]) { delete pend[id]; rej(new Error('Tiempo agotado')); } }, fn === 'fuel' ? 300000 : 100000);
   });
 }
 function get(url) {
@@ -670,9 +671,11 @@ function lightLabels() {
 }
 /** Colores estilo Waze sobre el mapa de OpenFreeMap (de día claro y limpio; de noche azul oscuro) */
 const WZ = {
-  d: { bg: '#f2efe9', res: '#efebe5', park: '#cfe8bd', wood: '#bfe0ac', water: '#9fd0f3', bld: '#e2ddd5', rail: '#c9c3ba',
-    mw: ['#f9c74f', '#d79a22'], pri: ['#fde9a6', '#d8b45c'], sec: ['#ffffff', '#c7c1b7'], min: ['#ffffff', '#d4cec5'],
-    txt: '#3a404c', halo: '#ffffff', place: '#2c323d', bold: true },
+  // Día como Waze: suelo casi blanco, calles grises sin borde, parques verdes y nombres grises en negrita
+  d: { bg: '#eef0f2', res: '#eef0f2', park: '#a3dc8f', wood: '#98d585', water: '#a9d4f2', bld: '#e1e4e8', bldLine: '#cdd2d8', rail: '#c3c7cc',
+    mw: ['#868b91', '#868b91'], pri: ['#8f9499', '#8f9499'], sec: ['#a2a7ac', '#a2a7ac'], min: ['#b8bcc1', '#b8bcc1'],
+    txt: '#5a616c', halo: '#ffffff', place: '#7b8794', bold: true,
+    poi: ['match', ['coalesce', ['get', 'class'], ''], ['park', 'playground', 'garden', 'pitch', 'sports', 'golf', 'campsite'], '#3f9a3a', '#7a828d'] },
   // Noche como Waze: suelo gris azulado, calles oscuras, parques verde turquesa, nombres blancos en negrita
   n: { bg: '#4b586d', res: '#4b586d', park: '#3bbf9c', wood: '#35ad8e', water: '#2f5f8f', bld: '#53617a', bldLine: '#8592a8', rail: '#6c788c',
     mw: ['#1a212c', '#1a212c'], pri: ['#1c2430', '#1c2430'], sec: ['#202834', '#202834'], min: ['#232c39', '#232c39'],
@@ -1001,9 +1004,10 @@ async function routeValhalla(from, pts, vias) {
   if (speedMs > 3 && heading >= 0) { loc0.heading = Math.round(heading); loc0.heading_tolerance = 60; }
   const walk = routeMode === 'walk';
   if (walk) { delete loc0.heading; delete loc0.heading_tolerance; }
-  const req = { locations: [loc0].concat(pts.map(p => ({ lat: p[1], lon: p[0], type: 'break' }))), costing: walk ? 'pedestrian' : 'auto',
-    costing_options: walk ? { pedestrian: {} } : { auto: Object.assign({ use_tolls: cfg.tolls ? 0 : 0.5, use_highways: cfg.highways ? 0 : 1 },
-      routeKind() === 'shortest' ? { shortest: true } : {}) },
+  const truck = !walk && isTruck(), cost = walk ? 'pedestrian' : truck ? 'truck' : 'auto';
+  const req = { locations: [loc0].concat(pts.map(p => ({ lat: p[1], lon: p[0], type: 'break' }))), costing: cost,
+    costing_options: walk ? { pedestrian: {} } : { [cost]: Object.assign({ use_tolls: cfg.tolls ? 0 : 0.5, use_highways: cfg.highways ? 0 : 1 },
+      routeKind() === 'shortest' ? { shortest: true } : {}, truck ? truckValhalla() : {}) },
     directions_options: { language: 'es-ES', units: 'kilometers' } };
   if (!walk && cfg.zbeAvoid && zbeMustAvoid()) {
     const ex = zbeExclude([from].concat(pts));
@@ -1055,10 +1059,11 @@ async function routeTomTom(from, pts) {
 }
 async function routeTomTom2(from, pts, withLanes) {
   let url = 'https://api.tomtom.com/routing/1/calculateRoute/' + [from].concat(pts).map(p => p[1] + ',' + p[0]).join(':') +
-    '/json?key=' + encodeURIComponent(cfg.tomtom) + '&traffic=true&travelMode=car&routeType=' + routeKind() + '&instructionsType=text&language=es-ES' +
+    '/json?key=' + encodeURIComponent(cfg.tomtom) + '&traffic=true&travelMode=' + (isTruck() ? 'truck' : 'car') + '&routeType=' + routeKind() + '&instructionsType=text&language=es-ES' +
     (pts.length === 1 ? '&maxAlternatives=2' : '');
   if (cfg.tolls) url += '&avoid=tollRoads';
   if (cfg.highways) url += '&avoid=motorways';
+  if (isTruck()) url += truckTomTom();
   if (speedMs > 3 && heading >= 0) url += '&vehicleHeading=' + Math.round(heading);
   if (withLanes) url += '&sectionType=lanes&sectionType=traffic';
   const j = await getJSON(url);
@@ -1077,6 +1082,22 @@ async function routeTomTom2(from, pts, withLanes) {
   });
   if (out.length && out[0].len <= 140000) { await matchToRoads(out[0]); out[0].prepAfterMatch = true; } // se prepara después, como las demás
   return out;
+}
+/* ====================== Camión: medidas y pesos para que las rutas respeten las restricciones ====================== */
+const isTruck = () => cfg.vehType === 'truck' && routeMode !== 'walk';
+const TK_HAZ = { none: 'Sin mercancías peligrosas', general: 'Mercancías peligrosas (general)', explosive: 'Explosivos', water: 'Contaminantes del agua' };
+const tkNum = (k, d) => { const v = parseFloat(String(cfg[k]).replace(',', '.')); return isFinite(v) && v > 0 ? v : d; };
+function truckTomTom() {
+  let q = '&vehicleCommercial=true&vehicleWeight=' + Math.round(tkNum('tkWeight', 18) * 1000) + '&vehicleAxleWeight=' + Math.round(tkNum('tkAxleW', 10) * 1000) +
+    '&vehicleNumberOfAxles=' + Math.round(tkNum('tkAxles', 3)) + '&vehicleHeight=' + tkNum('tkHeight', 4) + '&vehicleWidth=' + tkNum('tkWidth', 2.55) +
+    '&vehicleLength=' + tkNum('tkLength', 12) + '&vehicleMaxSpeed=' + Math.round(tkNum('tkMaxSpd', 90));
+  const lt = { general: 'otherHazmatGeneral', explosive: 'otherHazmatExplosive', water: 'otherHazmatHarmfulToWater' }[cfg.tkHaz];
+  if (lt) q += '&vehicleLoadType=' + lt;
+  return q;
+}
+function truckValhalla() {
+  return { height: tkNum('tkHeight', 4), width: tkNum('tkWidth', 2.55), length: tkNum('tkLength', 12), weight: tkNum('tkWeight', 18),
+    axle_load: tkNum('tkAxleW', 10), axle_count: Math.round(tkNum('tkAxles', 3)), hazmat: cfg.tkHaz && cfg.tkHaz !== 'none', top_speed: Math.round(tkNum('tkMaxSpd', 90)) };
 }
 /** Ruta desde «from» pasando por las paradas pendientes hasta el destino */
 async function calcRoutes(from) {
@@ -1227,7 +1248,7 @@ function fitRoutes() {
 }
 function routeSheet() {
   const best = Math.min(...routes.map(r => r.time)), shortest = Math.min(...routes.map(x => x.len));
-  let h = '<div class="rHead"><div class="sTitle">' + (routeMode === 'walk' ? '🚶 ' : '🚗 ') + esc(dest.name) + '</div>' + (dest.sub ? '<div class="sSub">' + esc(dest.sub) + '</div>' : '') + '</div>';
+  let h = '<div class="rHead"><div class="sTitle">' + (routeMode === 'walk' ? '🚶 ' : isTruck() ? '🚚 ' : '🚗 ') + esc(dest.name) + '</div>' + (dest.sub ? '<div class="sSub">' + esc(dest.sub) + '</div>' : '') + '</div>';
   const z = routes[selIdx] && routes[selIdx].zbe;
   if (z) h += '<div class="rNote">🌿 Entra en la ZBE ' + esc(z.name) + ' · ' + (zbeMustAvoid() ? '⚠️ con etiqueta ' + LABEL_NAME[cfg.label] + ' puede que no puedas entrar' : 'con etiqueta ' + LABEL_NAME[cfg.label] + ' puedes entrar') + '</div>';
   h += '<div class="chips rChips">';
@@ -1239,6 +1260,8 @@ function routeSheet() {
     h += '<div class="row"><div class="ri">📍</div><div class="rt"><div class="r1">Parada ' + (i + 1) + ': ' + esc(p.name) + '</div>' +
       (p.sub ? '<div class="r2">' + esc(p.sub) + '</div>' : '') + '</div><button class="rowbtn" data-xs="' + i + '">✕</button></div>';
   });
+  if (isTruck()) h += '<div class="rNote">🚚 Ruta para camión: ' + tkNum('tkWeight', 18) + ' t · ' + String(tkNum('tkHeight', 4)).replace('.', ',') + ' m de alto · ' +
+    String(tkNum('tkWidth', 2.55)).replace('.', ',') + ' m de ancho · ' + String(tkNum('tkLength', 12)).replace('.', ',') + ' m de largo</div>';
   h += '<div class="rCards">';
   routes.forEach((r, i) => {
     const eta = new Date(Date.now() + r.time * 1000).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' });
@@ -1740,7 +1763,7 @@ const SET_PAGES = {
   aspecto:  { i: '🗺️', n: 'Visualización de mapa', d: 'Modo oscuro, vista 3D, zoom, capas del mapa, vehículo' },
   voz:      { i: '🔊', n: 'Voz y sonido', d: 'Indicaciones por voz, solo avisos o silencio' },
   ruta:     { i: '🧭', n: 'Navegación', d: 'Más rápida o más corta, peajes, autopistas, carriles' },
-  coche:    { i: '🚗', n: 'Detalles del vehículo', d: 'Combustible, etiqueta, gasolineras y aparcamiento' },
+  coche:    { i: '🚗', n: 'Detalles del vehículo', d: 'Coche o camión, combustible, etiqueta, gasolineras y aparcamiento' },
   zbe:      { i: '🌿', n: 'Zonas de Bajas Emisiones', d: 'Avisos y evitar las ZBE' },
   avisos:   { i: '⚠️', n: 'Alertas y avisos', d: 'Límite de velocidad, cansancio, curvas, escuelas, DGT' },
   trafico:  { i: '🚦', n: 'Tráfico en directo', d: 'Clave de TomTom y atascos' },
@@ -1754,7 +1777,7 @@ const SET_LOOK = {
   aspecto: ['map', '#22a55a', 'mapa colores oscuro claro satelite 3d 2d edificios arboles farolas tiempo lluvia sombras vehiculo icono coche zoom camara vista cenital norte brujula trafico'],
   voz: ['vol', '#1e9bf0', 'voz sonido silencio avisos pitidos probar'],
   ruta: ['route', '#3b6ff0', 'navegacion ruta rapida corta peajes autopistas autovias carriles'],
-  coche: ['car', '#1fb5d8', 'vehiculo coche combustible gasolina diesel etiqueta gasolineras parking aparcamiento'],
+  coche: ['car', '#1fb5d8', 'vehiculo coche camion peso altura anchura longitud ejes combustible gasolina diesel etiqueta gasolineras parking aparcamiento'],
   zbe: ['leaf', '#2e9d4c', 'zona bajas emisiones etiqueta eco madrid'],
   avisos: ['alert', '#f57c00', 'alertas avisos limite velocidad cansancio curvas pasos a nivel escuelas peligros dgt'],
   trafico: ['traffic', '#e0a800', 'tomtom clave trafico atascos incidencias'],
@@ -1859,7 +1882,21 @@ function settingsPage(k) {
     sel('label', '🏷️ Etiqueta ambiental de tu coche', Object.keys(LABEL_NAME).map(x => [x, LABEL_NAME[x]])) +
     tg('zbe', '🔔 Avisar al entrar en una ZBE') + tg('zbeShow', '🗺️ Dibujar las ZBE en el mapa') +
     tg('zbeAvoid', '↪️ Evitar las ZBE en las rutas', 'Solo si tu etiqueta puede tener problemas (sin etiqueta, B o C). Esas rutas se calculan sin tráfico de TomTom');
+  const num = (key, label, unit, step, sub) => '<div class="set"><label>' + clean(label) + (sub ? '<small>' + sub + '</small>' : '') + '</label>' +
+    '<span class="numIn"><input type="number" inputmode="decimal" min="0" step="' + step + '" data-num="' + key + '" value="' + esc(cfg[key]) + '"> ' + unit + '</span></div>';
   if (k === 'coche') h +=
+    sel('vehType', '🚚 Tipo de vehículo', [['car', '🚗 Coche'], ['truck', '🚚 Camión']], 'Con camión, las rutas evitan las calles y puentes prohibidos por peso, altura, anchura o longitud') +
+    (cfg.vehType === 'truck' ? sec('Camión') +
+      num('tkWeight', 'Peso total (MMA)', 't', 0.5, 'Para las restricciones de peso') +
+      num('tkAxleW', 'Peso por eje', 't', 0.5, 'El del eje más cargado') +
+      num('tkAxles', 'Número de ejes', 'ejes', 1) +
+      num('tkHeight', 'Altura', 'm', 0.05, 'Puentes, túneles y gálibos') +
+      num('tkWidth', 'Anchura', 'm', 0.05) +
+      num('tkLength', 'Longitud', 'm', 0.5) +
+      num('tkMaxSpd', 'Velocidad máxima', 'km/h', 5, 'Para calcular bien el tiempo de llegada') +
+      sel('tkHaz', '☢️ Mercancías peligrosas', Object.keys(TK_HAZ).map(x => [x, TK_HAZ[x]])) +
+      '<div class="muted" style="margin:6px 2px 4px">Con la clave de TomTom se usan sus datos de camión con tráfico; sin clave, los de OpenStreetMap.</div>' +
+      sec('Vehículo') : '') +
     sel('label', '🏷️ Etiqueta ambiental', Object.keys(LABEL_NAME).map(x => [x, LABEL_NAME[x]])) +
     sel('fuel', '⛽ Mi combustible', Object.keys(FUELS).map(x => [x, FUELS[x].n])) +
     tg('gas', '⛽ Gasolineras con precio en el mapa') +
@@ -1898,11 +1935,16 @@ function settingsPage(k) {
     if (key === 'ttinc' || key === 'incid') { refreshPois(); if (key === 'ttinc' && cfg.ttinc) loadTT(); }
   });
   // Desplegables
+  document.querySelectorAll('#sheetBody input[data-num]').forEach(i => i.onchange = () => {
+    const v = parseFloat(String(i.value).replace(',', '.'));
+    if (isFinite(v) && v > 0) { cfg[i.dataset.num] = v; saveCfg(); } else i.value = cfg[i.dataset.num];
+  });
   document.querySelectorAll('#sheetBody select[data-sel]').forEach(sl => sl.onchange = () => {
     const key = sl.dataset.sel; cfg[key] = sl.value; saveCfg();
     if (key === 'style' || key === 'darkLvl') applyStyle(true);
     if (key === 'fuel') refreshGas();
     if (key === 'carSize') applyCar();
+    if (key === 'vehType') { settingsPage('coche'); toast(cfg.vehType === 'truck' ? '🚚 Rutas para camión: pon sus medidas y pesos' : '🚗 Rutas para coche'); }
     if (key === 'sound') setSound(cfg.sound);
     if (key === 'zoomLvl') { camZ = null; if (follow && me) moveCamera(); }
   });
@@ -2202,7 +2244,7 @@ function b3dPaint() {
   }
   if (/^(wz|mb)/.test(curStyle)) {
     const n = curStyle === 'wzn' || curStyle === 'mbn';
-    return { 'fill-extrusion-color': ['interpolate', ['linear'], h, 0, n ? '#5a6881' : '#e6e1d9', 40, n ? '#68778f' : '#d6d0c6'],
+    return { 'fill-extrusion-color': ['interpolate', ['linear'], h, 0, n ? '#5a6881' : '#e3e6ea', 40, n ? '#68778f' : '#d3d7dc'],
       'fill-extrusion-height': ['interpolate', ['linear'], ['zoom'], 15, 0, 15.6, h],
       'fill-extrusion-base': ['interpolate', ['linear'], ['zoom'], 15, 0, 15.6, ['coalesce', ['get', 'render_min_height'], ['get', 'min_height'], 0]],
       'fill-extrusion-opacity': 0.92, 'fill-extrusion-vertical-gradient': true };
@@ -2266,7 +2308,7 @@ function lookChanged(k) {
 }
 
 /* ====================== Icono del vehículo ====================== */
-const CARS = { arrow: 'Flecha', car: 'Turismo', sport: 'Deportivo', suv: 'Todoterreno', van: 'Furgoneta', moto: 'Moto' };
+const CARS = { arrow: 'Flecha', car: 'Turismo', sport: 'Deportivo', suv: 'Todoterreno', van: 'Furgoneta', moto: 'Moto', truck: 'Camión' };
 const CAR_COLORS = ['#33ccff', '#e53935', '#ffffff', '#212121', '#fdd835', '#43a047', '#fb8c00', '#8e24aa'];
 function carSvg(kind, col) {
   const dark = '#1b2333', glass = '#9ad0ff', o = 'stroke="#fff" stroke-width="1.6"';
@@ -2283,6 +2325,8 @@ function carSvg(kind, col) {
       '<rect x="15" y="17" width="16" height="23" rx="1" fill="' + dark + '" opacity=".22"/>'; break;
     case 'moto': b = '<ellipse cx="23" cy="23" rx="6" ry="17" fill="' + dark + '" ' + o + '/><rect x="14" y="13" width="18" height="3" rx="1.5" fill="' + dark + '"/>' +
       '<ellipse cx="23" cy="22" rx="4.5" ry="9" fill="' + col + '"/><circle cx="23" cy="29" r="4.5" fill="' + col + '" stroke="#fff" stroke-width="1.2"/>'; break;
+    case 'truck': b = '<rect x="13.5" y="3" width="19" height="11" rx="3" fill="' + col + '" ' + o + '/><path d="M15.5 6 H30.5 L29.5 10 H16.5 Z" fill="' + glass + '"/>' +
+      '<rect x="12.5" y="15" width="21" height="28" rx="1.5" fill="#e8ecf1" ' + o + '/><path d="M16 20 H30 M16 26 H30 M16 32 H30 M16 38 H30" stroke="' + dark + '" stroke-opacity=".25" stroke-width="1.2"/>'; break;
     default: b = '<path d="M23 6 L35 36 L23 29 L11 36 Z" fill="' + col + '" stroke="#fff" stroke-width="2.5" stroke-linejoin="round"/>';
   }
   return '<svg viewBox="0 0 46 46">' + halo + b + '</svg>';

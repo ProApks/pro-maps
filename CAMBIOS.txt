@@ -1,1 +1,3 @@
-Mapas más parecidos a Waze y Google Maps: el Estilo 1 de noche es como Waze (suelo gris azulado, calles oscuras, parques verde turquesa y nombres de calles en blanco y negrita) y el Estilo 2 de día es como Google Maps (calles blancas con borde azulado, edificios con contorno y nombres de sitios en colores: restaurantes en naranja, tiendas en azul, parques en verde).
+Camión: en Ajustes → Detalles del vehículo puedes elegir Camión y poner su peso total, peso por eje, número de ejes, altura, anchura, longitud, velocidad máxima y mercancías peligrosas. Las rutas evitan las calles, puentes y túneles prohibidos para tu camión. También hay icono de camión.
+Gasolineras más rápidas: los precios se guardan en el aparato y salen al momento; si no hay conexión, se usan los últimos guardados.
+Estilo 1 de día como Waze: fondo casi blanco, calles grises, parques verdes.

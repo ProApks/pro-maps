@@ -54,6 +54,20 @@ public class MainActivity extends Activity implements LocationListener {
     private ToneGenerator tone;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final ExecutorService pool = Executors.newFixedThreadPool(4);
+    private static final Object FUEL_LOCK = new Object();
+    /** La lista de gasolineras de toda España pesa mucho: más tiempo para descargarla en conexiones lentas */
+    private static final OkHttpClient FUEL_HTTP = new OkHttpClient.Builder()
+            .connectTimeout(20, TimeUnit.SECONDS).readTimeout(120, TimeUnit.SECONDS).callTimeout(280, TimeUnit.SECONDS).build();
+
+    private static String readFile(java.io.File f) {
+        try (java.io.FileInputStream in = new java.io.FileInputStream(f)) {
+            java.io.ByteArrayOutputStream b = new java.io.ByteArrayOutputStream();
+            byte[] buf = new byte[65536]; int n;
+            while ((n = in.read(buf)) > 0) b.write(buf, 0, n);
+            String s = b.toString("UTF-8");
+            return s.startsWith("[") && s.length() > 10 ? s : null;
+        } catch (Exception e) { return null; }
+    }
     private String pendingShare = null;
     private android.webkit.PermissionRequest pendingCam = null;
     // ---- Música ----
@@ -454,21 +468,37 @@ public class MainActivity extends Activity implements LocationListener {
         @JavascriptInterface
         public void fuel(String id) {
             pool.execute(() -> {
-                String err = "sin datos";
-                for (String u : Fuel.URLS) {
-                    Request req = new Request.Builder().url(u).header("Accept", "application/json")
-                            .header("User-Agent", "ProMaps (Android)").build();
-                    try (Response r = HTTP.newCall(req).execute()) {
-                        if (!r.isSuccessful() || r.body() == null) { err = "HTTP " + r.code(); continue; }
-                        JSONArray arr = Fuel.parse(r.body().byteStream());
-                        if (arr.length() == 0) { err = "lista vacía"; continue; }
-                        reply(id, true, arr.toString());
-                        return;
-                    } catch (Exception e) {
-                        err = String.valueOf(e.getMessage());
+                // Se guarda una copia en el móvil: así se ven al momento y, si falla la descarga, se usa la última
+                synchronized (FUEL_LOCK) {
+                    java.io.File f = new java.io.File(getFilesDir(), "fuel.json");
+                    long age = f.exists() ? System.currentTimeMillis() - f.lastModified() : Long.MAX_VALUE;
+                    if (age < 6 * 3600_000L) {
+                        String c = readFile(f);
+                        if (c != null) { reply(id, true, c); return; }
                     }
+                    String err = "sin datos";
+                    for (String u : Fuel.URLS) {
+                        Request req = new Request.Builder().url(u).header("Accept", "application/json")
+                                .header("User-Agent", "ProMaps (Android)").build();
+                        try (Response r = FUEL_HTTP.newCall(req).execute()) {
+                            if (!r.isSuccessful() || r.body() == null) { err = "HTTP " + r.code(); continue; }
+                            JSONArray arr = Fuel.parse(r.body().byteStream());
+                            if (arr.length() == 0) { err = "lista vacía"; continue; }
+                            String out = arr.toString();
+                            try (java.io.FileOutputStream o = new java.io.FileOutputStream(f)) { o.write(out.getBytes("UTF-8")); } catch (Exception ignored) { }
+                            reply(id, true, out);
+                            return;
+                        } catch (Exception e) {
+                            err = String.valueOf(e.getMessage());
+                        }
+                    }
+                    // Sin conexión o el servidor no responde: los precios guardados (hasta 7 días)
+                    if (age < 7 * 24 * 3600_000L) {
+                        String c = readFile(f);
+                        if (c != null) { reply(id, true, c); return; }
+                    }
+                    reply(id, false, err);
                 }
-                reply(id, false, err);
             });
         }
 
