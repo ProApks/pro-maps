@@ -525,9 +525,17 @@ function applyStyle(force) {
   map.setStyle(STYLE[k], { diff: false });
 }
 
+/** Versión del navegador interno (WebView) del aparato: las pantallas de coche baratas suelen traer una muy antigua */
+const WV = (() => { const m = navigator.userAgent.match(/Chrome\/(\d+)/); return m ? +m[1] : 0; })();
 async function boot() {
-  const libs = [['https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js', 'https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css'],
+  // El programa del mapa va dentro de la app (lib/); si no estuviera, se descarga. Para WebView antiguos (Chrome < 80),
+  // que no entienden el programa nuevo, se usa una versión anterior que sí funciona en ellos.
+  const V4 = [['lib/maplibre-gl.js', 'lib/maplibre-gl.css'],
+    ['https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js', 'https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css'],
     ['https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.js', 'https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.css']];
+  const V1 = [['lib/maplibre-gl-1.js', 'lib/maplibre-gl-1.css'],
+    ['https://unpkg.com/maplibre-gl@1.15.3/dist/maplibre-gl.js', 'https://unpkg.com/maplibre-gl@1.15.3/dist/maplibre-gl.css']];
+  const libs = WV && WV < 80 ? V1.concat(V4) : V4.concat(V1);
   if (cfg.look === 'mapbox' && cfg.mapbox) {
     try {
       loadCss('https://api.mapbox.com/mapbox-gl-js/v3.9.0/mapbox-gl.css');
@@ -536,14 +544,27 @@ async function boot() {
       window.maplibregl = window.mapboxgl; window.__mb = true;
     } catch (e) { console.log('mapbox no carga'); setTimeout(() => toast('No se pudo cargar Mapbox: se usa el mapa normal'), 3000); }
   }
+  let loadedNoLib = 0, failed = 0;
   if (!window.__mb) for (const [js, css] of libs) {
-    try { loadCss(css); await loadScript(js); break; } catch (e) { console.log('lib ' + js); }
+    try { await loadScript(js); if (window.maplibregl) { loadCss(css); break; } loadedNoLib++; }
+    catch (e) { failed++; console.log('lib ' + js); }
   }
-  if (!window.maplibregl) {
-    $('#splashMsg').innerHTML = 'No hay conexión a internet.<br>Pro Maps necesita datos móviles o wifi para cargar el mapa.';
+  const year = new Date().getFullYear();
+  const fail = why => {
+    $('#splashMsg').innerHTML = why + '<br><small style="opacity:.7">Navegador interno: Chrome ' + (WV || '?') + ' · Fecha del aparato: ' +
+      new Date().toLocaleDateString('es-ES') + '</small>';
     const b = document.createElement('button'); b.textContent = 'Reintentar'; b.onclick = () => location.reload();
-    $('#splash').appendChild(b); return;
+    $('#splash').appendChild(b);
+  };
+  if (!window.maplibregl) {
+    if (year < 2025) return fail('La fecha del aparato está mal (' + year + ').<br>Ponla bien en Ajustes de Android → Fecha y hora, y vuelve a abrir Pro Maps.');
+    if (loadedNoLib) return fail('El navegador interno de esta pantalla es demasiado antiguo para el mapa.<br>Actualiza «Android System WebView» (o Google Chrome) desde Play Store y vuelve a abrir Pro Maps.');
+    return fail('No hay conexión a internet.<br>Pro Maps necesita datos móviles o wifi para cargar el mapa.');
   }
+  if (maplibregl.supported && !maplibregl.supported()) {
+    return fail('Esta pantalla no puede dibujar mapas en 3D (no tiene WebGL activado en el navegador interno).<br>Actualiza «Android System WebView» desde Play Store.');
+  }
+  if (year < 2025) setTimeout(() => toast('⚠️ La fecha del aparato está mal (' + year + '). Ponla bien en Ajustes de Android → Fecha y hora, o el mapa y las rutas no cargarán.', 9000), 1500);
   const start = store.get('lastPos', [-3.8249, 40.3459]); // Alcorcón por defecto
   // ¿Existe el estilo oscuro? Si no, se usa el claro.
   styleOk.dark = await Promise.race([get(STYLE.dark).then(() => true, () => false), new Promise(r => setTimeout(() => r(false), 4000))]);

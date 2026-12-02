@@ -32,6 +32,16 @@ jobs:
             exit 1
           fi
 
+      - name: Meter el programa del mapa dentro de la app (sin depender de internet para cargarlo)
+        run: |
+          mkdir -p app/src/main/assets/lib
+          get() { curl -fsSL --retry 3 "https://unpkg.com/$1" -o "$2" || curl -fsSL --retry 3 "https://cdn.jsdelivr.net/npm/$1" -o "$2"; }
+          get maplibre-gl@4.7.1/dist/maplibre-gl.js app/src/main/assets/lib/maplibre-gl.js
+          get maplibre-gl@4.7.1/dist/maplibre-gl.css app/src/main/assets/lib/maplibre-gl.css
+          get maplibre-gl@1.15.3/dist/maplibre-gl.js app/src/main/assets/lib/maplibre-gl-1.js
+          get maplibre-gl@1.15.3/dist/maplibre-gl.css app/src/main/assets/lib/maplibre-gl-1.css
+          ls -la app/src/main/assets/lib
+
       - name: Compilar
         env:
           KEYSTORE_PASS: ${{ secrets.KEYSTORE_PASS }}
