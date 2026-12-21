@@ -93,7 +93,7 @@ const DEF = { voice: true, radars: true, semaforos: true, incid: true, reports: 
   zoomLvl: 'cerca', autoZoom: true, overhead: true, persp: true, carSize: 'grande', syncSettings: true, sound: 'all', shadows: true, northUp: false, musicBtn: true,
   vehType: 'car', tkWeight: 18, tkAxleW: 10, tkAxles: 3, tkHeight: 4, tkWidth: 2.55, tkLength: 12, tkMaxSpd: 90, tkHaz: 'none' };
 const cfg = Object.assign({}, DEF, store.get('cfg', {}));
-if (cfg.look !== 'waze' && cfg.look !== 'gmaps') cfg.look = 'waze'; // solo hay Estilo 1 (waze) y Estilo 2 (gmaps)
+if (cfg.look !== 'waze' && cfg.look !== 'gmaps' && cfg.look !== 'gta') cfg.look = 'waze'; // Estilo 1 (waze), Estilo 2 (gmaps) y Estilo 3 (gta)
 const saveCfg = () => store.set('cfg', cfg);
 
 /* ====================== Red (pasa por Android para evitar bloqueos) ====================== */
@@ -461,7 +461,9 @@ const STYLE = {
   gmd: 'https://tiles.openfreemap.org/styles/liberty',
   gmn: 'https://tiles.openfreemap.org/styles/liberty',
   wzd: 'https://tiles.openfreemap.org/styles/liberty',
-  wzn: 'https://tiles.openfreemap.org/styles/liberty'
+  wzn: 'https://tiles.openfreemap.org/styles/liberty',
+  // Estilo 3 (inspirado en el mapa de GTA VI): igual de día que de noche
+  gta: 'https://tiles.openfreemap.org/styles/liberty'
 };
 let map, meMarker, destMarker, styleOk = {};
 let me = null, heading = 0, speedMs = 0, gpsAcc = 99, follow = true;
@@ -497,6 +499,7 @@ function wantedStyle() {
   let k = cfg.style;
   if (window.__mb && (k === 'auto' || k === 'light' || k === 'dark'))
     return (k === 'dark' || (k === 'auto' && isNight())) ? 'mbn' : 'mbd';
+  if (cfg.look === 'gta' && (k === 'auto' || k === 'light' || k === 'dark')) return 'gta';
   if (cfg.look === 'gmaps' && (k === 'auto' || k === 'light' || k === 'dark'))
     return (k === 'dark' || (k === 'auto' && isNight())) ? 'gmn' : 'gmd';
   if (cfg.look === 'waze' && (k === 'auto' || k === 'light' || k === 'dark'))
@@ -716,8 +719,13 @@ const GM = {
     mw: ['#746855', '#1f2835'], pri: ['#4b5566', '#212a37'], sec: ['#38414e', '#212a37'], min: ['#38414e', '#212a37'],
     txt: '#9ca5b3', halo: '#17263c', place: '#d59563' }
 };
+/** Estilo 3: inspirado en el mapa de GTA VI (gris carbón, calles grises con borde oscuro, barrios en mayúsculas) */
+const GT = { bg: '#2f3238', res: '#363940', park: '#2e4d38', wood: '#2a4733', water: '#1f4d6b', bld: '#3f434b', bldLine: '#575d67', rail: '#4a4e55',
+  mw: ['#a3a9b1', '#3a3e45'], pri: ['#7b818a', '#3d4148'], sec: ['#6c727a', '#3d4148'], min: ['#62676f', '#42464d'],
+  txt: '#eef0f2', halo: '#16181c', place: '#aab0b9', poi: '#c3c8cf', bold: true, upper: true };
+const GTA_ROUTE = ['#5b1170', '#c64be8'];
 function wazeTheme(night, pal) {
-  const P = (pal || WZ)[night ? 'n' : 'd'];
+  const P = pal === GT ? GT : (pal || WZ)[night ? 'n' : 'd'];
   const set = (id, prop, v) => { try { map.setPaintProperty(id, prop, v); } catch (e) { } };
   for (const l of map.getStyle().layers || []) {
     const id = l.id.toLowerCase();
@@ -752,12 +760,18 @@ function wazeTheme(night, pal) {
       // Nombres de calles en negrita, como en Waze
       if (P.bold && /highway-name|road|street/.test(id)) { try { map.setLayoutProperty(l.id, 'text-font', ['Noto Sans Bold']); } catch (e) { } }
       set(l.id, 'text-halo-color', P.halo); set(l.id, 'text-halo-width', 1.6);
+      // Barrios y pueblos en mayúsculas separadas, como en el mapa de GTA
+      if (P.upper && /place|city|town|village|suburb|neighbourhood/.test(id)) {
+        try { map.setLayoutProperty(l.id, 'text-transform', 'uppercase'); map.setLayoutProperty(l.id, 'text-letter-spacing', 0.25); map.setLayoutProperty(l.id, 'text-font', ['Noto Sans Bold']); } catch (e) { }
+      }
     }
   }
 }
 function onStyleLoad() {
   if (curStyle === 'wzd' || curStyle === 'wzn') wazeTheme(curStyle === 'wzn');
   if (curStyle === 'gmd' || curStyle === 'gmn') wazeTheme(curStyle === 'gmn', GM);
+  if (curStyle === 'gta') wazeTheme(false, GT);
+  const gta = curStyle === 'gta';
   if (curStyle === 'mbd' || curStyle === 'mbn') mapboxSpanish();
   brightenDark();
   lightLabels();
@@ -775,14 +789,14 @@ function onStyleLoad() {
       layout: { visibility: cfg.traffic ? 'visible' : 'none' } });
   }
   map.addLayer({ id: 'routeAltCase', type: 'line', source: 'routeAlt', layout: { 'line-cap': 'round', 'line-join': 'round' },
-    paint: { 'line-color': '#4c1d95', 'line-width': ['interpolate', ['linear'], ['zoom'], 8, 6, 16, 13], 'line-opacity': 0.75 } });
+    paint: { 'line-color': gta ? '#1b1d22' : '#4c1d95', 'line-width': ['interpolate', ['linear'], ['zoom'], 8, 6, 16, 13], 'line-opacity': 0.75 } });
   map.addLayer({ id: 'routeAlt', type: 'line', source: 'routeAlt', layout: { 'line-cap': 'round', 'line-join': 'round' },
-    paint: { 'line-color': '#b39dfa', 'line-width': ['interpolate', ['linear'], ['zoom'], 8, 3.5, 16, 8], 'line-opacity': 0.95 } });
+    paint: { 'line-color': gta ? '#9aa3ad' : '#b39dfa', 'line-width': ['interpolate', ['linear'], ['zoom'], 8, 3.5, 16, 8], 'line-opacity': 0.95 } });
   map.addLayer({ id: 'routeAltHit', type: 'line', source: 'routeAlt', paint: { 'line-color': '#000', 'line-width': 34, 'line-opacity': 0.01 } });
   map.addLayer({ id: 'routeCase', type: 'line', source: 'route', layout: { 'line-cap': 'round', 'line-join': 'round' },
-    paint: { 'line-color': '#0b3d91', 'line-width': ['interpolate', ['linear'], ['zoom'], 8, 7, 16, 16] } });
+    paint: { 'line-color': gta ? GTA_ROUTE[0] : '#0b3d91', 'line-width': ['interpolate', ['linear'], ['zoom'], 8, 7, 16, 16] } });
   map.addLayer({ id: 'routeLine', type: 'line', source: 'route', layout: { 'line-cap': 'round', 'line-join': 'round' },
-    paint: { 'line-color': '#2f8cff', 'line-width': ['interpolate', ['linear'], ['zoom'], 8, 4, 16, 11] } });
+    paint: { 'line-color': gta ? GTA_ROUTE[1] : '#2f8cff', 'line-width': ['interpolate', ['linear'], ['zoom'], 8, 4, 16, 11] } });
   map.addLayer({ id: 'routeJam', type: 'line', source: 'routeJam', layout: { 'line-cap': 'round', 'line-join': 'round' },
     paint: { 'line-color': ['get', 'color'], 'line-width': ['interpolate', ['linear'], ['zoom'], 8, 4, 16, 11] } });
   map.addLayer({ id: 'segs', type: 'line', source: 'segs', minzoom: 9, layout: { 'line-cap': 'round', 'line-join': 'round' },
@@ -809,7 +823,7 @@ function onStyleLoad() {
     paint: { 'text-color': ['get', 'c'], 'text-halo-color': '#111', 'text-halo-width': 2 } }, 'pois');
   map.addLayer({ id: 'routeAltLabel', type: 'symbol', source: 'routeAlt', layout: { 'symbol-placement': 'line-center', 'text-field': ['get', 'label'],
       'text-size': 15, 'text-font': FONT_B(), 'text-allow-overlap': true, 'text-ignore-placement': true, 'text-keep-upright': true },
-    paint: { 'text-color': '#ffffff', 'text-halo-color': '#5b21b6', 'text-halo-width': 3 } });
+    paint: { 'text-color': '#ffffff', 'text-halo-color': gta ? '#2f3238' : '#5b21b6', 'text-halo-width': 3 } });
   refreshPois();
   refreshGas();
   drawRoutes();
@@ -1724,8 +1738,8 @@ function mapOptions() {
     [['std', 'Estándar', 'linear-gradient(160deg,#e9e5dc 0 55%,#cfe3c4 55%)'], ['soft', 'Suave', 'linear-gradient(160deg,#f2f2f2 0 60%,#d9dde3 60%)'],
       ['sat', 'Satélite', 'linear-gradient(160deg,#4a6b3a 0 45%,#7a6a4a 45% 60%,#3c5a2e 60%)']]
       .map(([v, n, bg]) => '<button class="mCard' + (base === v ? ' on' : '') + '" data-base="' + v + '"><div class="pv" style="background:' + bg + '"></div><span>' + n + '</span></button>').join('') + '</div>' +
-    (base === 'std' ? seg('look', [['waze', 'Estilo 1'], ['gmaps', 'Estilo 2']], cfg.look === 'gmaps' ? 'gmaps' : 'waze') +
-      seg('mode', [['auto', 'Auto'], ['day', 'Día'], ['night', 'Noche']], mode) : '') +
+    (base === 'std' ? seg('look', [['waze', 'Estilo 1'], ['gmaps', 'Estilo 2'], ['gta', 'Estilo 3']], cfg.look) +
+      (cfg.look === 'gta' ? '' : seg('mode', [['auto', 'Auto'], ['day', 'Día'], ['night', 'Noche']], mode)) : '') +
     (base !== 'std' ? '<div class="rangeRow"><span data-ic="sun"></span><input type="range" min="0" max="2" step="1" id="darkRange" value="' + ({ normal: 0, mas: 1, mucho: 2 }[cfg.darkLvl] || 0) + '"><span data-ic="moon"></span><small class="muted" id="darkLbl"></small></div>' : '') +
     '<div class="sec">En el mapa</div><div class="tiles">' +
     tile('traffic', 'traffic', 'Tráfico') + tile('b3d', 'building', 'Edificios 3D') + tile('radars', 'camera', 'Radares') +
@@ -2256,6 +2270,12 @@ function addPoiLabels(src) {
 function b3dPaint() {
   const dark = curStyle === 'dark' || !!SAT[cfg.style];
   const h = ['coalesce', ['get', 'render_height'], ['get', 'height'], 6];
+  if (curStyle === 'gta') {
+    return { 'fill-extrusion-color': ['interpolate', ['linear'], h, 0, '#4b5059', 40, '#5a606a'],
+      'fill-extrusion-height': ['interpolate', ['linear'], ['zoom'], 15, 0, 15.6, h],
+      'fill-extrusion-base': ['interpolate', ['linear'], ['zoom'], 15, 0, 15.6, ['coalesce', ['get', 'render_min_height'], ['get', 'min_height'], 0]],
+      'fill-extrusion-opacity': 0.95, 'fill-extrusion-vertical-gradient': true };
+  }
   if (/^gm/.test(curStyle)) {
     const n = curStyle === 'gmn';
     return { 'fill-extrusion-color': ['interpolate', ['linear'], h, 0, n ? '#2f3b4e' : '#e9ecf0', 40, n ? '#3b4a60' : '#d8dde4'],

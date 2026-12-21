@@ -1,1 +1,1 @@
-El mapa carga en más pantallas de coche: el programa del mapa ya va dentro de la app (no hace falta descargarlo) y hay una versión para pantallas con el navegador interno antiguo. Si aun así no carga, la pantalla de inicio dice el motivo (fecha mal puesta, navegador antiguo o sin internet).
+Nuevo Estilo 3, inspirado en el mapa de GTA VI: suelo gris carbón, calles grises con borde oscuro, edificios en 3D, barrios y pueblos en mayúsculas y la ruta en morado. Es igual de día que de noche. Se elige en Opciones del mapa (botón de capas) → Estándar → Estilo 3.
